@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>StreamFlow - Instant Video Streaming</title>
+    
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Alumni+Sans+Pinstripe:ital@0;1&family=Lexend:wght@100..900&family=Quantico:ital,wght@0,400;0,700;1,400;1,700&family=Zain:ital,wght@0,200;0,300;0,400;0,700;0,800;0,900;1,300;1,400&display=swap" rel="stylesheet">
+    
+    <!-- GSAP for Shuffle Animation -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/ScrollTrigger.min.js"></script>
+    
+    <!-- Tailwind CSS via CDN (Phase 1 - will compile locally in production) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        // Tailwind configuration for dark theme
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        // Custom color palette for streaming platform
+                        primary: {
+                            50: '#f5f3ff',
+                            100: '#ede9fe',
+                            200: '#ddd6fe',
+                            300: '#c4b5fd',
+                            400: '#a78bfa',
+                            500: '#8b5cf6',
+                            600: '#7c3aed',
+                            700: '#6d28d9',
+                            800: '#5b21b6',
+                            900: '#4c1d95',
+                        }
+                    },
+                    fontFamily: {
+                        // Primary font for body text
+                        'sans': ['Lexend', 'system-ui', 'sans-serif'],
+                        // Display font for headings
+                        'display': ['Quantico', 'system-ui', 'sans-serif'],
+                        // Accent font for special text
+                        'accent': ['Alumni Sans Pinstripe', 'sans-serif'],
+                        // Alternative font
+                        'zain': ['Zain', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+    
+    <!-- HTMX - Handles dynamic content loading without page refresh -->
+    <script src="https://unpkg.com/htmx.org@1.9.10"></script>
+    
+    <!-- Alpine.js - Lightweight reactivity for UI state management -->
+    <script defer src="https://unpkg.com/alpinejs@3.13.3/dist/cdn.min.js"></script>
+    
+    <!-- Custom styles -->
+    <style>
+        /* Apply Lexend as the base font */
+        body {
+            font-family: 'Lexend', system-ui, sans-serif;
+        }
+        
+        /* Headings use Quantico */
+        h1, h2, h3, h4, h5, h6 {
+            font-family: 'Quantico', system-ui, sans-serif;
+        }
+        
+        /* Smooth loading transitions */
+        .htmx-request .htmx-indicator {
+            opacity: 1;
+        }
+        .htmx-indicator {
+            opacity: 0;
+            transition: opacity 200ms ease-in;
+        }
+        
+        /* Video player aspect ratio fallback */
+        .aspect-video {
+            aspect-ratio: 16 / 9;
+        }
+        
+        /* Glow effect for primary buttons */
+        .glow-primary {
+            box-shadow: 0 0 20px rgba(139, 92, 246, 0.3);
+        }
+        .glow-primary:hover {
+            box-shadow: 0 0 30px rgba(139, 92, 246, 0.5);
+        }
+    </style>
+</head>
+
+<body class="bg-gray-950 text-gray-100 min-h-screen font-sans" x-data="streamingApp()">
+    <!-- Main Container -->
+    <div class="container mx-auto px-4 py-8 max-w-4xl">
+        
+        <!-- Header -->
+        <header class="text-center mb-12">
+            <!-- Main Title -->
+            <h1 class="text-4xl md:text-5xl font-bold font-display bg-gradient-to-r from-purple-400 via-pink-500 to-red-500 text-transparent bg-clip-text mb-4 tracking-wide">
+                StreamFlow
+            </h1>
+            
+            <!-- Subtitle -->
+            <p class="text-gray-400 text-lg font-light">
+                Paste a video link and start streaming instantly
+            </p>
+        </header>
+        
+        <!-- URL Input Section -->
+        <section class="mb-8">
+            <form 
+                hx-post="/api/load-player"
+                hx-target="#player-container"
+                hx-swap="innerHTML"
+                hx-indicator="#loading-indicator"
+                @htmx:before-request="loading = true"
+                @htmx:after-request="loading = false"
+                class="space-y-4"
+            >
+                <div class="relative">
+                    <!-- URL Input Field -->
+                    <input 
+                        type="url"
+                        name="video_url"
+                        placeholder="Paste direct video URL here (e.g., https://example.com/video.mp4)"
+                        required
+                        class="w-full px-6 py-4 bg-gray-900 border border-gray-700 rounded-xl 
+                               text-white placeholder-gray-500 
+                               focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent
+                               transition-all duration-200"
+                        x-model="videoUrl"
+                    >
+                    
+                    <!-- Clear Button -->
+                    <button 
+                        type="button"
+                        x-show="videoUrl.length > 0"
+                        @click="videoUrl = ''"
+                        class="absolute right-4 top-1/2 -translate-y-1/2 text-gray-500 hover:text-white transition-colors"
+                    >
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+                        </svg>
+                    </button>
+                </div>
+                
+                <!-- URL Tips (collapsible) -->
+                <div x-data="{ showTips: false }" class="text-sm">
+                    <button 
+                        type="button" 
+                        @click="showTips = !showTips"
+                        class="text-gray-500 hover:text-purple-400 transition-colors flex items-center space-x-1"
+                    >
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                        </svg>
+                        <span>How to get a direct video URL?</span>
+                        <svg class="w-3 h-3 transition-transform" :class="showTips ? 'rotate-180' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
+                        </svg>
+                    </button>
+                    
+                    <div x-show="showTips" x-transition class="mt-3 p-4 bg-gray-800/50 border border-gray-700 rounded-lg">
+                        <div class="grid md:grid-cols-2 gap-4">
+                            <div>
+                                <h5 class="text-white font-medium mb-2">✅ What works:</h5>
+                                <ul class="text-gray-400 text-xs space-y-1">
+                                    <li>• Direct links ending in .mp4, .mkv, .webm</li>
+                                    <li>• Right-click video → "Copy video address"</li>
+                                    <li>• Download links (right-click → copy link)</li>
+                                    <li>• YouTube links (uses embedded player)</li>
+                                </ul>
+                            </div>
+                            <div>
+                                <h5 class="text-white font-medium mb-2">❌ What doesn't work:</h5>
+                                <ul class="text-gray-400 text-xs space-y-1">
+                                    <li>• Web pages with video players</li>
+                                    <li>• Netflix, Disney+, etc. (DRM protected)</li>
+                                    <li>• Links requiring login/cookies</li>
+                                    <li>• Shortened URLs (bit.ly, etc.)</li>
+                                </ul>
+                            </div>
+                        </div>
+                        <div class="mt-3 pt-3 border-t border-gray-700">
+                            <p class="text-gray-500 text-xs">
+                                <strong>Pro tip:</strong> Use browser DevTools (F12 → Network → Media) while playing a video to find the direct URL.
+                            </p>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- Submit Button -->
+                <button 
+                    type="submit"
+                    class="w-full py-4 bg-gradient-to-r from-purple-600 to-pink-600 
+                           hover:from-purple-500 hover:to-pink-500
+                           rounded-xl font-semibold text-white
+                           transition-all duration-200 glow-primary
+                           disabled:opacity-50 disabled:cursor-not-allowed
+                           flex items-center justify-center space-x-2"
+                    :disabled="loading || videoUrl.length === 0"
+                >
+                    <!-- Loading Spinner -->
+                    <svg 
+                        x-show="loading"
+                        class="animate-spin h-5 w-5" 
+                        xmlns="http://www.w3.org/2000/svg" 
+                        fill="none" 
+                        viewBox="0 0 24 24"
+                    >
+                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                    </svg>
+                    
+                    <!-- Button Text -->
+                    <span x-text="loading ? 'Loading...' : 'Start Streaming'"></span>
+                    
+                    <!-- Play Icon -->
+                    <svg x-show="!loading" class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
+                        <path d="M8 5v14l11-7z"/>
+                    </svg>
+                </button>
+            </form>
+        </section>
+        
+        <!-- Loading Indicator (HTMX) -->
+        <div id="loading-indicator" class="htmx-indicator flex justify-center py-8">
+            <div class="flex flex-col items-center space-y-3">
+                <div class="w-10 h-10 border-4 border-purple-500 border-t-transparent rounded-full animate-spin"></div>
+                <p class="text-gray-400">Preparing your stream...</p>
+            </div>
+        </div>
+        
+        <!-- Video Player Container (HTMX Target) -->
+        <section id="player-container" class="min-h-[200px]">
+            <!-- Initial placeholder state -->
+            <div class="bg-gray-900/50 border-2 border-dashed border-gray-700 rounded-xl p-12 text-center">
+                <div class="flex flex-col items-center space-y-4">
+                    <div class="w-16 h-16 bg-gray-800 rounded-full flex items-center justify-center">
+                        <svg class="w-8 h-8 text-gray-600" fill="currentColor" viewBox="0 0 24 24">
+                            <path d="M8 5v14l11-7z"/>
+                        </svg>
+                    </div>
+                    <div>
+                        <p class="text-gray-400 font-medium">No video loaded</p>
+                        <p class="text-gray-600 text-sm mt-1">
+                            Enter a video URL above to start streaming
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </section>
+        
+        <!-- Info Section -->
+        <section class="mt-12 grid md:grid-cols-3 gap-6">
+            <!-- Feature 1 -->
+            <div class="bg-gray-900/50 border border-gray-800 rounded-xl p-6 text-center">
+                <div class="w-12 h-12 bg-purple-500/20 rounded-lg flex items-center justify-center mx-auto mb-4">
+                    <svg class="w-6 h-6 text-purple-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/>
+                    </svg>
+                </div>
+                <h3 class="font-semibold font-display text-white mb-2">Instant Playback</h3>
+                <p class="text-gray-500 text-sm font-light">Start watching immediately without waiting for download</p>
+            </div>
+            
+            <!-- Feature 2 -->
+            <div class="bg-gray-900/50 border border-gray-800 rounded-xl p-6 text-center">
+                <div class="w-12 h-12 bg-pink-500/20 rounded-lg flex items-center justify-center mx-auto mb-4">
+                    <svg class="w-6 h-6 text-pink-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+                    </svg>
+                </div>
+                <h3 class="font-semibold font-display text-white mb-2">Smart Buffering</h3>
+                <p class="text-gray-500 text-sm font-light">Intelligent pre-loading prevents interruptions</p>
+            </div>
+            
+            <!-- Feature 3 -->
+            <div class="bg-gray-900/50 border border-gray-800 rounded-xl p-6 text-center">
+                <div class="w-12 h-12 bg-red-500/20 rounded-lg flex items-center justify-center mx-auto mb-4">
+                    <svg class="w-6 h-6 text-red-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 15l-2 5L9 9l11 4-5 2zm0 0l5 5M7.188 2.239l.777 2.897M5.136 7.965l-2.898-.777M13.95 4.05l-2.122 2.122m-5.657 5.656l-2.12 2.122"/>
+                    </svg>
+                </div>
+                <h3 class="font-semibold font-display text-white mb-2">Seek Anywhere</h3>
+                <p class="text-gray-500 text-sm font-light">Jump to any position with range request support</p>
+            </div>
+        </section>
+        
+        <!-- Footer -->
+        <footer class="mt-16 text-center text-gray-600 text-sm font-light">
+            <p class="font-display tracking-wide">StreamFlow — Progressive Video Streaming Platform</p>
+            <p class="mt-1">Built with Flask, HTMX, Alpine.js & Tailwind CSS</p>
+        </footer>
+    </div>
+    
+    <!-- Alpine.js Application Logic -->
+    <script>
+        /**
+         * Main application state for the streaming interface
+         * Handles global UI state and user interactions
+         */
+        function streamingApp() {
+            return {
+                // Form state
+                videoUrl: '',
+                loading: false,
+                
+                // Initialize any startup logic
+                init() {
+                    console.log('StreamFlow initialized');
+                }
+            }
+        }
+        
+        /**
+         * Video player component state
+         * Handles video-specific interactions, buffering UI, and settings panel
+         */
+        function videoPlayer() {
+            return {
+                // Playback state
+                buffering: false,
+                loading: true,
+                error: false,
+                errorMessage: '',
+                
+                // UI state
+                settingsOpen: false,
+                activeSubmenu: null,
+                showControls: true,
+                controlsTimeout: null,
+                
+                // Sleep timer state
+                sleepTimerRemaining: 0,
+                sleepTimerInterval: null,
+                sleepTimerStartTime: null,
+                
+                // Settings (persisted to localStorage)
+                settings: {
+                    stableVolume: true,
+                    voiceBoost: false,
+                    ambientMode: false,
+                    playbackSpeed: 1,
+                    quality: 'auto',
+                    subtitles: 'off',
+                    sleepTimer: 'off'
+                },
+                
+                // Submenu titles for header
+                submenuTitles: {
+                    subtitles: 'Subtitles/CC',
+                    sleepTimer: 'Sleep Timer',
+                    playbackSpeed: 'Playback Speed',
+                    quality: 'Quality'
+                },
+                
+                // Options arrays
+                subtitleOptions: [
+                    { id: 'off', label: 'Off' },
+                    { id: 'en', label: 'English' },
+                    { id: 'es', label: 'Spanish' },
+                    { id: 'fr', label: 'French' }
+                ],
+                
+                sleepTimerOptions: [
+                    { value: 'off', label: 'Off' },
+                    { value: '15', label: '15 minutes' },
+                    { value: '30', label: '30 minutes' },
+                    { value: '45', label: '45 minutes' },
+                    { value: '60', label: '1 hour' },
+                    { value: '90', label: '1.5 hours' },
+                    { value: '120', label: '2 hours' }
+                ],
+                
+                playbackSpeedOptions: [
+                    { value: 0.25, label: '0.25x' },
+                    { value: 0.5, label: '0.5x' },
+                    { value: 0.75, label: '0.75x' },
+                    { value: 1, label: 'Normal' },
+                    { value: 1.25, label: '1.25x' },
+                    { value: 1.5, label: '1.5x' },
+                    { value: 1.75, label: '1.75x' },
+                    { value: 2, label: '2x' }
+                ],
+                
+                qualityOptions: [
+                    { id: 'auto', label: 'Auto', resolution: '1080p HD' },
+                    { id: '1080p', label: '1080p HD', resolution: '1920x1080' },
+                    { id: '720p', label: '720p HD', resolution: '1280x720' },
+                    { id: '480p', label: '480p', resolution: '854x480' },
+                    { id: '360p', label: '360p', resolution: '640x360' },
+                    { id: '240p', label: '240p', resolution: '426x240' }
+                ],
+                
+                // Initialize player and load saved settings
+                init() {
+                    console.log('Video player initialized');
+                    this.loadSettings();
+                    
+                    // Auto-hide controls after 3 seconds
+                    this.controlsTimeout = setTimeout(() => {
+                        this.showControls = false;
+                    }, 3000);
+                },
+                
+                // Toggle boolean settings
+                toggleSetting(key) {
+                    this.settings[key] = !this.settings[key];
+                    this.saveSettings();
+                    
+                    // Apply immediate effects for certain settings
+                    if (key === 'ambientMode') {
+                        console.log('Ambient mode:', this.settings.ambientMode ? 'ON' : 'OFF');
+                    }
+                },
+                
+                // Set playback speed
+                setPlaybackSpeed(speed) {
+                    this.settings.playbackSpeed = speed;
+                    this.applyPlaybackSpeed();
+                    this.saveSettings();
+                },
+                
+                // Apply playback speed to video element
+                applyPlaybackSpeed() {
+                    if (this.$refs.videoElement) {
+                        this.$refs.videoElement.playbackRate = this.settings.playbackSpeed;
+                    }
+                },
+                
+                // Set sleep timer
+                setSleepTimer(value) {
+                    this.settings.sleepTimer = value;
+                    this.saveSettings();
+                    
+                    // Clear existing timer
+                    if (this.sleepTimerInterval) {
+                        clearInterval(this.sleepTimerInterval);
+                        this.sleepTimerInterval = null;
+                    }
+                    
+                    if (value === 'off') {
+                        this.sleepTimerRemaining = 0;
+                        return;
+                    }
+                    
+                    // Start countdown
+                    const minutes = parseInt(value);
+                    this.sleepTimerRemaining = minutes * 60;
+                    this.sleepTimerStartTime = Date.now();
+                    
+                    this.sleepTimerInterval = setInterval(() => {
+                        const elapsed = Math.floor((Date.now() - this.sleepTimerStartTime) / 1000);
+                        this.sleepTimerRemaining = Math.max(0, (minutes * 60) - elapsed);
+                        
+                        if (this.sleepTimerRemaining <= 0) {
+                            this.triggerSleep();
+                        }
+                    }, 1000);
+                },
+                
+                // Check sleep timer during playback
+                checkSleepTimer() {
+                    // Timer is managed by interval, this is for additional checks if needed
+                },
+                
+                // Trigger sleep action
+                triggerSleep() {
+                    if (this.$refs.videoElement) {
+                        this.$refs.videoElement.pause();
+                    }
+                    clearInterval(this.sleepTimerInterval);
+                    this.sleepTimerInterval = null;
+                    this.sleepTimerRemaining = 0;
+                    this.settings.sleepTimer = 'off';
+                    this.saveSettings();
+                    console.log('Sleep timer triggered - video paused');
+                },
+                
+                // Format time for display (seconds to MM:SS)
+                formatTime(seconds) {
+                    const mins = Math.floor(seconds / 60);
+                    const secs = seconds % 60;
+                    return `${mins}:${secs.toString().padStart(2, '0')}`;
+                },
+                
+                // Get display labels for current settings
+                getSubtitleLabel() {
+                    const option = this.subtitleOptions.find(o => o.id === this.settings.subtitles);
+                    return option ? option.label : 'Off';
+                },
+                
+                getSleepTimerLabel() {
+                    const option = this.sleepTimerOptions.find(o => o.value === this.settings.sleepTimer);
+                    return option ? option.label : 'Off';
+                },
+                
+                getSpeedLabel() {
+                    const option = this.playbackSpeedOptions.find(o => o.value === this.settings.playbackSpeed);
+                    return option ? option.label : 'Normal';
+                },
+                
+                getQualityLabel() {
+                    const option = this.qualityOptions.find(o => o.id === this.settings.quality);
+                    if (option) {
+                        return option.id === 'auto' ? `Auto (${option.resolution})` : option.label;
+                    }
+                    return 'Auto';
+                },
+                
+                // Load settings from localStorage
+                loadSettings() {
+                    try {
+                        const saved = localStorage.getItem('streamflow_settings');
+                        if (saved) {
+                            const parsed = JSON.parse(saved);
+                            this.settings = { ...this.settings, ...parsed };
+                        }
+                    } catch (e) {
+                        console.warn('Failed to load settings:', e);
+                    }
+                },
+                
+                // Save settings to localStorage and optionally to backend
+                saveSettings() {
+                    try {
+                        localStorage.setItem('streamflow_settings', JSON.stringify(this.settings));
+                        
+                        // Optionally sync with backend (Phase 4)
+                        // fetch('/api/preferences', {
+                        //     method: 'PUT',
+                        //     headers: { 'Content-Type': 'application/json' },
+                        //     body: JSON.stringify(this.settings)
+                        // });
+                    } catch (e) {
+                        console.warn('Failed to save settings:', e);
+                    }
+                },
+                
+                // Handle video errors
+                handleError(event) {
+                    this.error = true;
+                    this.buffering = false;
+                    
+                    const video = event.target;
+                    const error = video.error;
+                    
+                    // Map error codes to user-friendly messages
+                    const errorMessages = {
+                        1: 'Video loading was aborted',
+                        2: 'Network error occurred while loading',
+                        3: 'Video decoding failed',
+                        4: 'Video format not supported'
+                    };
+                    
+                    this.errorMessage = errorMessages[error?.code] || 'An unknown error occurred';
+                }
+            }
+        }
+    </script>
+</body>
+</html>

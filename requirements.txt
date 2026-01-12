@@ -1,0 +1,14 @@
+# StreamFlow - Python Dependencies
+# =================================
+
+# Web Framework
+Flask==3.0.0
+
+# HTTP Requests (for streaming proxy in Phase 2)
+requests==2.31.0
+
+# WSGI Server (production)
+gunicorn==21.2.0
+
+# Development utilities
+python-dotenv==1.0.0
